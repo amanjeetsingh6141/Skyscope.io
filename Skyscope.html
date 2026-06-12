@@ -1,0 +1,877 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SkyScope — Live Flight Radar</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Inter:wght@300;400;500;600&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #080c10;
+    --surface: #0d1520;
+    --card: #111927;
+    --border: #1e2f42;
+    --accent: #00d4ff;
+    --accent2: #ff6b35;
+    --green: #00ff88;
+    --text: #e2eaf4;
+    --muted: #5a7a99;
+    --radar-ring: rgba(0,212,255,0.07);
+    --radar-sweep: rgba(0,212,255,0.18);
+  }
+
+  body {
+    font-family: 'Inter', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ── Header ── */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 24px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    position: sticky; top: 0; z-index: 100;
+  }
+  .logo {
+    font-family: 'Space Mono', monospace;
+    font-size: 1.05rem;
+    letter-spacing: .08em;
+    color: var(--accent);
+  }
+  .logo span { color: var(--text); }
+  .status-bar {
+    display: flex; gap: 16px; align-items: center;
+    font-family: 'Space Mono', monospace;
+    font-size: .7rem; color: var(--muted);
+  }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); animation: pulse 2s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1;} 50%{opacity:.3;} }
+  .timestamp { color: var(--accent); }
+
+  /* ── Layout ── */
+  .layout {
+    display: grid;
+    grid-template-columns: 340px 1fr;
+    height: calc(100vh - 53px);
+  }
+
+  /* ── Sidebar ── */
+  .sidebar {
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    display: flex; flex-direction: column;
+    overflow: hidden;
+  }
+  .sidebar-header {
+    padding: 16px 18px 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .sidebar-header h2 {
+    font-size: .65rem;
+    font-family: 'Space Mono', monospace;
+    letter-spacing: .12em;
+    color: var(--muted);
+    text-transform: uppercase;
+    margin-bottom: 12px;
+  }
+  .controls { display: flex; flex-direction: column; gap: 10px; }
+  .control-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .control-label {
+    font-size: .72rem; color: var(--muted);
+    font-family: 'Space Mono', monospace;
+    letter-spacing: .05em; white-space: nowrap;
+  }
+  .control-value {
+    font-size: .8rem; color: var(--accent);
+    font-family: 'Space Mono', monospace; font-weight: 700;
+    min-width: 40px; text-align: right;
+  }
+  input[type=range] {
+    flex: 1; -webkit-appearance: none;
+    height: 3px; background: var(--border); border-radius: 2px; outline: none;
+    cursor: pointer;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 13px; height: 13px;
+    border-radius: 50%; background: var(--accent); cursor: pointer;
+    box-shadow: 0 0 6px var(--accent);
+  }
+  .btn {
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 8px 14px; border-radius: 6px; border: none; cursor: pointer;
+    font-family: 'Space Mono', monospace; font-size: .72rem; letter-spacing: .05em;
+    transition: all .2s;
+  }
+  .btn-primary {
+    background: var(--accent); color: var(--bg); font-weight: 700;
+  }
+  .btn-primary:hover { background: #33ddff; box-shadow: 0 0 14px rgba(0,212,255,.4); }
+  .btn-primary:disabled { background: var(--border); color: var(--muted); cursor: not-allowed; box-shadow: none; }
+  .btn-ghost {
+    background: transparent; color: var(--muted); border: 1px solid var(--border);
+  }
+  .btn-ghost:hover { border-color: var(--accent); color: var(--accent); }
+  .btn-full { width: 100%; }
+
+  .location-display {
+    font-family: 'Space Mono', monospace; font-size: .65rem;
+    color: var(--muted); padding: 6px 0 2px;
+    line-height: 1.6;
+  }
+  .location-display span { color: var(--text); }
+
+  /* ── Flight list ── */
+  .flight-list-header {
+    padding: 10px 18px 8px;
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .flight-count {
+    font-family: 'Space Mono', monospace; font-size: .65rem;
+    color: var(--muted); letter-spacing: .08em; text-transform: uppercase;
+  }
+  .flight-count strong { color: var(--accent); font-size: .9rem; }
+  .flight-list { flex: 1; overflow-y: auto; }
+  .flight-list::-webkit-scrollbar { width: 4px; }
+  .flight-list::-webkit-scrollbar-track { background: transparent; }
+  .flight-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  .flight-card {
+    padding: 12px 18px;
+    border-bottom: 1px solid var(--border);
+    cursor: pointer;
+    transition: background .15s;
+    position: relative;
+  }
+  .flight-card:hover { background: var(--card); }
+  .flight-card.selected { background: var(--card); border-left: 2px solid var(--accent); padding-left: 16px; }
+  .flight-card-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+  .callsign {
+    font-family: 'Space Mono', monospace; font-weight: 700;
+    font-size: .85rem; color: var(--text); letter-spacing: .04em;
+  }
+  .altitude-badge {
+    font-family: 'Space Mono', monospace; font-size: .62rem;
+    color: var(--accent2); background: rgba(255,107,53,.1);
+    padding: 2px 6px; border-radius: 3px; border: 1px solid rgba(255,107,53,.2);
+  }
+  .flight-route {
+    display: flex; align-items: center; gap: 6px;
+    font-size: .72rem; color: var(--muted); margin-bottom: 4px;
+  }
+  .route-arrow { color: var(--accent); font-size: .8rem; }
+  .flight-meta {
+    display: flex; gap: 14px;
+    font-family: 'Space Mono', monospace; font-size: .62rem; color: var(--muted);
+  }
+  .flight-meta span { color: var(--text); }
+  .plane-icon-small {
+    font-size: .9rem;
+    display: inline-block;
+    color: var(--accent);
+  }
+
+  /* ── Empty/error states ── */
+  .empty-state {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 40px 24px; text-align: center; gap: 12px; flex: 1;
+    color: var(--muted);
+  }
+  .empty-state svg { opacity: .3; }
+  .empty-state p { font-size: .8rem; line-height: 1.6; }
+  .error-msg {
+    margin: 12px 18px; padding: 10px 14px;
+    background: rgba(255,107,53,.08); border: 1px solid rgba(255,107,53,.2);
+    border-radius: 6px; font-size: .72rem; color: var(--accent2); line-height: 1.5;
+  }
+
+  /* ── Radar / Map canvas ── */
+  .radar-container {
+    position: relative; background: var(--bg); overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #radarCanvas {
+    display: block;
+  }
+
+  /* ── Detail panel ── */
+  .detail-panel {
+    position: absolute; right: 20px; top: 20px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; width: 260px;
+    font-size: .78rem; overflow: hidden;
+    box-shadow: 0 8px 32px rgba(0,0,0,.5);
+    animation: slideIn .2s ease;
+  }
+  @keyframes slideIn { from { opacity:0; transform: translateX(10px); } to { opacity:1; transform: translateX(0); } }
+  .detail-header {
+    padding: 12px 14px;
+    background: var(--card);
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .detail-callsign {
+    font-family: 'Space Mono', monospace; font-weight: 700;
+    font-size: 1rem; color: var(--accent); letter-spacing: .06em;
+  }
+  .detail-close {
+    background: none; border: none; color: var(--muted); cursor: pointer;
+    font-size: 1rem; padding: 2px 6px; border-radius: 4px;
+    transition: color .15s;
+  }
+  .detail-close:hover { color: var(--text); }
+  .detail-body { padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+  .detail-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+  .detail-key {
+    font-family: 'Space Mono', monospace; font-size: .62rem;
+    color: var(--muted); letter-spacing: .06em; text-transform: uppercase;
+    white-space: nowrap; padding-top: 1px;
+  }
+  .detail-val { font-size: .78rem; color: var(--text); text-align: right; line-height: 1.4; }
+  .detail-divider { border: none; border-top: 1px solid var(--border); margin: 2px 0; }
+  .route-display {
+    display: flex; align-items: center; gap: 8px;
+    justify-content: center; padding: 8px 0;
+    font-family: 'Space Mono', monospace;
+  }
+  .iata { font-size: 1.2rem; font-weight: 700; color: var(--text); }
+  .route-line {
+    flex: 1; height: 1px; background: linear-gradient(90deg, var(--border), var(--accent), var(--border));
+    position: relative;
+  }
+  .route-plane { font-size: .9rem; }
+
+  /* ── Loading overlay ── */
+  .loading-overlay {
+    position: absolute; inset: 0;
+    background: rgba(8,12,16,.8);
+    display: flex; align-items: center; justify-content: center;
+    flex-direction: column; gap: 16px;
+    z-index: 50;
+  }
+  .spinner {
+    width: 48px; height: 48px; border-radius: 50%;
+    border: 2px solid var(--border);
+    border-top-color: var(--accent);
+    animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .loading-text {
+    font-family: 'Space Mono', monospace; font-size: .72rem;
+    color: var(--muted); letter-spacing: .1em;
+  }
+
+  /* ── Attribution ── */
+  .attribution {
+    position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%);
+    font-size: .6rem; color: var(--muted); opacity: .5;
+    font-family: 'Space Mono', monospace; white-space: nowrap; pointer-events: none;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">SKY<span>SCOPE</span></div>
+  <div class="status-bar">
+    <div class="dot" id="liveDot" style="background:#5a7a99"></div>
+    <span id="liveLabel">OFFLINE</span>
+    <span class="timestamp" id="clockEl">--:--:--</span>
+  </div>
+</header>
+
+<div class="layout">
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="sidebar-header">
+      <h2>Scan Parameters</h2>
+      <div class="controls">
+        <div class="location-display" id="locationDisplay">
+          No location set — click Acquire below
+        </div>
+        <div class="control-row">
+          <span class="control-label">RADIUS</span>
+          <input type="range" id="radiusSlider" min="1" max="50" value="25" step="1" />
+          <span class="control-value" id="radiusVal">25 km</span>
+        </div>
+        <div class="control-row" style="gap:8px">
+          <button class="btn btn-ghost" id="locBtn" style="flex:1">📍 Acquire Location</button>
+          <button class="btn btn-primary" id="scanBtn" disabled style="flex:1">▶ Scan</button>
+        </div>
+        <button class="btn btn-ghost btn-full" id="autoRefreshBtn">⟳ Auto-refresh: OFF</button>
+      </div>
+    </div>
+
+    <div class="flight-list-header">
+      <div class="flight-count">Flights in range: <strong id="flightCount">—</strong></div>
+    </div>
+
+    <div id="errorMsg" style="display:none" class="error-msg"></div>
+    <div id="flightList" class="flight-list"></div>
+  </aside>
+
+  <!-- Radar -->
+  <div class="radar-container" id="radarContainer">
+    <canvas id="radarCanvas"></canvas>
+    <div id="loadingOverlay" class="loading-overlay">
+      <svg width="60" height="60" viewBox="0 0 60 60" fill="none" opacity=".4">
+        <circle cx="30" cy="30" r="28" stroke="#00d4ff" stroke-width="1.5" stroke-dasharray="4 4"/>
+        <circle cx="30" cy="30" r="18" stroke="#00d4ff" stroke-width="1" stroke-dasharray="3 5"/>
+        <circle cx="30" cy="30" r="8" stroke="#00d4ff" stroke-width="1"/>
+        <line x1="30" y1="2" x2="30" y2="58" stroke="#00d4ff" stroke-width=".5"/>
+        <line x1="2" y1="30" x2="58" y2="30" stroke="#00d4ff" stroke-width=".5"/>
+      </svg>
+      <div class="loading-text" id="loadingText">Awaiting location…</div>
+    </div>
+    <div id="detailPanel" class="detail-panel" style="display:none"></div>
+    <div class="attribution">Data: OpenSky Network · opensky-network.org</div>
+  </div>
+</div>
+
+<script>
+// ── State ──
+let lat = null, lon = null;
+let radiusKm = 25;
+let flights = [];
+let selectedFlight = null;
+let autoRefreshTimer = null;
+let autoRefresh = false;
+let sweepAngle = 0;
+let animFrame = null;
+let locationName = '';
+
+const DEG = Math.PI / 180;
+
+// ── Elements ──
+const radiusSlider = document.getElementById('radiusSlider');
+const radiusVal    = document.getElementById('radiusVal');
+const locBtn       = document.getElementById('locBtn');
+const scanBtn      = document.getElementById('scanBtn');
+const autoRefreshBtn = document.getElementById('autoRefreshBtn');
+const flightList   = document.getElementById('flightList');
+const flightCount  = document.getElementById('flightCount');
+const errorMsg     = document.getElementById('errorMsg');
+const locationDisplay = document.getElementById('locationDisplay');
+const loadingOverlay  = document.getElementById('loadingOverlay');
+const loadingText     = document.getElementById('loadingText');
+const detailPanel     = document.getElementById('detailPanel');
+const canvas          = document.getElementById('radarCanvas');
+const ctx             = canvas.getContext('2d');
+const liveDot         = document.getElementById('liveDot');
+const liveLabel       = document.getElementById('liveLabel');
+const clockEl         = document.getElementById('clockEl');
+
+// ── Clock ──
+setInterval(() => {
+  clockEl.textContent = new Date().toLocaleTimeString('en-GB', { hour12: false });
+}, 1000);
+
+// ── Resize canvas ──
+function resizeCanvas() {
+  const cont = document.getElementById('radarContainer');
+  canvas.width  = cont.clientWidth;
+  canvas.height = cont.clientHeight;
+}
+resizeCanvas();
+window.addEventListener('resize', () => { resizeCanvas(); drawRadar(); });
+
+// ── Radius slider ──
+radiusSlider.addEventListener('input', () => {
+  radiusKm = parseInt(radiusSlider.value);
+  radiusVal.textContent = radiusKm + ' km';
+  if (flights.length) drawRadar();
+});
+
+// ── Acquire location ──
+locBtn.addEventListener('click', () => {
+  locBtn.disabled = true;
+  locBtn.textContent = '… Getting GPS';
+  if (!navigator.geolocation) {
+    showError('Geolocation is not supported by this browser.');
+    locBtn.disabled = false; locBtn.textContent = '📍 Acquire Location'; return;
+  }
+  navigator.geolocation.getCurrentPosition(
+    async pos => {
+      lat = pos.coords.latitude;
+      lon = pos.coords.longitude;
+      locBtn.disabled = false; locBtn.textContent = '📍 Re-acquire';
+      scanBtn.disabled = false;
+      // Reverse geocode with nominatim
+      try {
+        const nomUrl = `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lon}&format=json`;
+        const r = await fetch(`https://corsproxy.io/?${encodeURIComponent(nomUrl)}`);
+        const d = await r.json();
+        locationName = d.address?.city || d.address?.town || d.address?.village || d.address?.county || '';
+      } catch(e) { locationName = ''; }
+      locationDisplay.innerHTML = `<span>${lat.toFixed(4)}° N, ${lon.toFixed(4)}° E</span>${locationName ? '<br/>' + locationName : ''}`;
+      loadingText.textContent = 'Location acquired — press Scan';
+      hideError();
+    },
+    err => {
+      locBtn.disabled = false; locBtn.textContent = '📍 Acquire Location';
+      showError('Could not get your location: ' + err.message +
+        '\n\nIf you blocked location access, please allow it in your browser settings and try again.');
+    },
+    { enableHighAccuracy: true, timeout: 10000 }
+  );
+});
+
+// ── Scan button ──
+scanBtn.addEventListener('click', () => fetchFlights());
+
+// ── Auto-refresh ──
+autoRefreshBtn.addEventListener('click', () => {
+  autoRefresh = !autoRefresh;
+  autoRefreshBtn.textContent = `⟳ Auto-refresh: ${autoRefresh ? 'ON (30s)' : 'OFF'}`;
+  autoRefreshBtn.style.color = autoRefresh ? 'var(--accent)' : '';
+  autoRefreshBtn.style.borderColor = autoRefresh ? 'var(--accent)' : '';
+  if (autoRefresh) {
+    if (lat !== null) fetchFlights();
+    autoRefreshTimer = setInterval(fetchFlights, 30000);
+  } else {
+    clearInterval(autoRefreshTimer);
+  }
+});
+
+// ── Fetch flights from OpenSky Network ──
+async function fetchFlights() {
+  if (lat === null) return;
+  setLoading(true, 'Querying OpenSky Network…');
+  hideError();
+
+  // Bounding box from radius
+  const dLat = radiusKm / 111.32;
+  const dLon = radiusKm / (111.32 * Math.cos(lat * DEG));
+  const minLat = lat - dLat, maxLat = lat + dLat;
+  const minLon = lon - dLon, maxLon = lon + dLon;
+
+  const openSkyUrl = `https://opensky-network.org/api/states/all?lamin=${minLat.toFixed(4)}&lamax=${maxLat.toFixed(4)}&lomin=${minLon.toFixed(4)}&lomax=${maxLon.toFixed(4)}`;
+  const url = `https://corsproxy.io/?${encodeURIComponent(openSkyUrl)}`;
+
+  try {
+    const resp = await fetch(url);
+    if (!resp.ok) {
+      if (resp.status === 429) throw new Error('Rate limit reached. OpenSky allows ~100 requests/day anonymously. Wait a moment and try again.');
+      throw new Error(`OpenSky API returned ${resp.status}. Try again shortly.`);
+    }
+    const data = await resp.json();
+    flights = parseFlights(data.states || []);
+    // Filter by actual circle radius
+    flights = flights.filter(f => f.dist <= radiusKm);
+    flightCount.textContent = flights.length;
+    renderFlightList();
+    setLoading(false);
+    setOnline(true);
+    drawRadar();
+  } catch(e) {
+    setLoading(false);
+    setOnline(false);
+    showError('⚠ ' + e.message);
+    flightCount.textContent = '—';
+  }
+}
+
+// OpenSky state vector indices:
+// 0:icao24 1:callsign 2:origin_country 3:time_position 4:last_contact
+// 5:longitude 6:latitude 7:baro_altitude 8:on_ground 9:velocity
+// 10:true_track 11:vertical_rate 12:sensors 13:geo_altitude 14:squawk 15:spi 16:position_source
+function parseFlights(states) {
+  return states.map(s => {
+    const fLon = s[5], fLat = s[6];
+    const dist = haversine(lat, lon, fLat, fLon);
+    return {
+      icao24:   s[0] || '??????',
+      callsign: (s[1] || '').trim() || s[0] || 'N/A',
+      country:  s[2] || '—',
+      lon:      fLon,
+      lat:      fLat,
+      altitude: s[7] != null ? Math.round(s[7]) : null,
+      onGround: s[8],
+      speed:    s[9] != null ? Math.round(s[9] * 1.94384) : null, // m/s → knots
+      heading:  s[10] || 0,
+      vrate:    s[11] != null ? Math.round(s[11]) : null,
+      dist:     dist,
+      bearing:  bearing(lat, lon, fLat, fLon),
+    };
+  }).filter(f => f.lat != null && f.lon != null);
+}
+
+function haversine(lat1, lon1, lat2, lon2) {
+  const R = 6371;
+  const dLat = (lat2 - lat1) * DEG;
+  const dLon = (lon2 - lon1) * DEG;
+  const a = Math.sin(dLat/2)**2 + Math.cos(lat1*DEG)*Math.cos(lat2*DEG)*Math.sin(dLon/2)**2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+}
+
+function bearing(lat1, lon1, lat2, lon2) {
+  const dLon = (lon2 - lon1) * DEG;
+  const y = Math.sin(dLon) * Math.cos(lat2 * DEG);
+  const x = Math.cos(lat1*DEG)*Math.sin(lat2*DEG) - Math.sin(lat1*DEG)*Math.cos(lat2*DEG)*Math.cos(dLon);
+  return (Math.atan2(y, x) / DEG + 360) % 360;
+}
+
+// ── Flight list rendering ──
+function renderFlightList() {
+  if (!flights.length) {
+    flightList.innerHTML = `
+      <div class="empty-state">
+        <svg width="48" height="48" viewBox="0 0 48 48" fill="none">
+          <circle cx="24" cy="24" r="22" stroke="#5a7a99" stroke-width="1.5"/>
+          <path d="M14 24h20M24 14v20" stroke="#5a7a99" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>
+        <p>No aircraft detected within ${radiusKm} km.<br/>Try increasing the radius or scan again.</p>
+      </div>`;
+    return;
+  }
+  flightList.innerHTML = flights
+    .sort((a,b) => a.dist - b.dist)
+    .map(f => `
+    <div class="flight-card ${selectedFlight?.icao24 === f.icao24 ? 'selected' : ''}"
+         onclick="selectFlight('${f.icao24}')">
+      <div class="flight-card-top">
+        <span class="callsign">✈ ${f.callsign}</span>
+        ${f.altitude != null ? `<span class="altitude-badge">${(f.altitude/304.8).toFixed(0)} FL</span>` : ''}
+      </div>
+      <div class="flight-route">
+        <span>${f.country}</span>
+        <span class="route-arrow">›</span>
+        <span>${f.onGround ? '🛬 On Ground' : '🌐 En Route'}</span>
+      </div>
+      <div class="flight-meta">
+        <span>DIST <span>${f.dist.toFixed(1)} km</span></span>
+        ${f.speed != null ? `<span>SPD <span>${f.speed} kt</span></span>` : ''}
+        ${f.altitude != null ? `<span>ALT <span>${f.altitude} m</span></span>` : ''}
+      </div>
+    </div>`).join('');
+}
+
+function selectFlight(icao24) {
+  selectedFlight = flights.find(f => f.icao24 === icao24) || null;
+  renderFlightList();
+  renderDetailPanel();
+  drawRadar();
+}
+
+// ── Detail panel ──
+function renderDetailPanel() {
+  if (!selectedFlight) { detailPanel.style.display = 'none'; return; }
+  const f = selectedFlight;
+  const altFt = f.altitude != null ? Math.round(f.altitude * 3.28084).toLocaleString() : '—';
+  const altM  = f.altitude != null ? f.altitude.toLocaleString() : '—';
+  const fl    = f.altitude != null ? Math.round(f.altitude / 304.8) : '—';
+  const spd   = f.speed != null ? f.speed : '—';
+  const hdg   = f.heading != null ? Math.round(f.heading) + '°' : '—';
+  const vr    = f.vrate != null ? (f.vrate > 0 ? '▲ ' : f.vrate < 0 ? '▼ ' : '→ ') + Math.abs(f.vrate) + ' m/s' : '—';
+
+  detailPanel.style.display = '';
+  detailPanel.innerHTML = `
+    <div class="detail-header">
+      <span class="detail-callsign">${f.callsign}</span>
+      <button class="detail-close" onclick="closeDetail()">✕</button>
+    </div>
+    <div class="detail-body">
+      <div class="detail-row">
+        <span class="detail-key">ICAO24</span>
+        <span class="detail-val" style="font-family:'Space Mono',monospace;color:var(--accent)">${f.icao24.toUpperCase()}</span>
+      </div>
+      <div class="detail-row">
+        <span class="detail-key">COUNTRY</span>
+        <span class="detail-val">${f.country}</span>
+      </div>
+      <hr class="detail-divider"/>
+      <div class="detail-row">
+        <span class="detail-key">STATUS</span>
+        <span class="detail-val">${f.onGround ? '🛬 On Ground' : '✈ Airborne'}</span>
+      </div>
+      <div class="detail-row">
+        <span class="detail-key">ALTITUDE</span>
+        <span class="detail-val">${altM} m / ${altFt} ft<br/><span style="color:var(--accent);font-family:'Space Mono',monospace">FL${fl}</span></span>
+      </div>
+      <div class="detail-row">
+        <span class="detail-key">SPEED</span>
+        <span class="detail-val">${spd} kt</span>
+      </div>
+      <div class="detail-row">
+        <span class="detail-key">HEADING</span>
+        <span class="detail-val">${hdg}</span>
+      </div>
+      <div class="detail-row">
+        <span class="detail-key">VERT RATE</span>
+        <span class="detail-val">${vr}</span>
+      </div>
+      <hr class="detail-divider"/>
+      <div class="detail-row">
+        <span class="detail-key">DISTANCE</span>
+        <span class="detail-val">${f.dist.toFixed(2)} km</span>
+      </div>
+      <div class="detail-row">
+        <span class="detail-key">BEARING</span>
+        <span class="detail-val">${Math.round(f.bearing)}° from you</span>
+      </div>
+      <div class="detail-row">
+        <span class="detail-key">POSITION</span>
+        <span class="detail-val">${f.lat.toFixed(4)}° N<br/>${f.lon.toFixed(4)}° E</span>
+      </div>
+    </div>`;
+}
+
+function closeDetail() {
+  selectedFlight = null;
+  detailPanel.style.display = 'none';
+  renderFlightList();
+  drawRadar();
+}
+
+// ── Radar drawing ──
+function drawRadar() {
+  const W = canvas.width, H = canvas.height;
+  const cx = W / 2, cy = H / 2;
+  const R  = Math.min(W, H) * 0.44;
+
+  ctx.clearRect(0, 0, W, H);
+
+  // Background
+  ctx.fillStyle = '#080c10';
+  ctx.fillRect(0, 0, W, H);
+
+  // Radar rings
+  const rings = 5;
+  for (let i = 1; i <= rings; i++) {
+    const r = (R / rings) * i;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.strokeStyle = i === rings ? 'rgba(0,212,255,0.15)' : 'rgba(0,212,255,0.06)';
+    ctx.lineWidth = i === rings ? 1.5 : 1;
+    ctx.stroke();
+
+    // Distance labels
+    const d = (radiusKm / rings * i).toFixed(0);
+    ctx.fillStyle = 'rgba(0,212,255,0.35)';
+    ctx.font = '10px Space Mono, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(d + 'km', cx + r + 4, cy - 4);
+  }
+
+  // Cross-hairs
+  ctx.strokeStyle = 'rgba(0,212,255,0.08)';
+  ctx.lineWidth = 1;
+  [-1,1].forEach(d => {
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + R * d, cy); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx, cy + R * d); ctx.stroke();
+  });
+  // Diagonal
+  [45,135,225,315].forEach(deg => {
+    const rad = deg * DEG;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + R * Math.cos(rad), cy + R * Math.sin(rad));
+    ctx.strokeStyle = 'rgba(0,212,255,0.04)';
+    ctx.stroke();
+  });
+
+  // Sweep line
+  const sw = sweepAngle * DEG;
+  const grad = ctx.createConicalGradient ? null : null;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(sw);
+  const sweepGrad = ctx.createLinearGradient(0, 0, R, 0);
+  sweepGrad.addColorStop(0, 'rgba(0,212,255,0)');
+  sweepGrad.addColorStop(1, 'rgba(0,212,255,0.25)');
+  // Sweep sector (pie wedge ~30°)
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.arc(0, 0, R, -30 * DEG, 0);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(0,212,255,0.04)';
+  ctx.fill();
+  // Sweep beam
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(R, 0);
+  ctx.strokeStyle = 'rgba(0,212,255,0.6)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.restore();
+
+  // Clip to circle
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, R, 0, Math.PI * 2);
+  ctx.clip();
+
+  // Draw planes
+  flights.forEach(f => {
+    const pct = f.dist / radiusKm;
+    if (pct > 1) return;
+    const brRad = (f.bearing - 90) * DEG; // rotate so N is up
+    const px = cx + Math.cos(brRad) * pct * R;
+    const py = cy + Math.sin(brRad) * pct * R;
+
+    const isSelected = selectedFlight?.icao24 === f.icao24;
+
+    // Glow
+    if (isSelected) {
+      ctx.beginPath();
+      ctx.arc(px, py, 18, 0, Math.PI * 2);
+      const g = ctx.createRadialGradient(px, py, 0, px, py, 18);
+      g.addColorStop(0, 'rgba(0,212,255,0.3)');
+      g.addColorStop(1, 'rgba(0,212,255,0)');
+      ctx.fillStyle = g;
+      ctx.fill();
+    }
+
+    // Draw plane SVG-style via canvas path
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(f.heading * DEG);
+    const s = isSelected ? 13 : 9;
+    ctx.scale(s, s);
+
+    ctx.beginPath();
+    // Body
+    ctx.moveTo(0, -1);
+    ctx.lineTo(0.18, 0.3);
+    ctx.lineTo(0, 0.15);
+    ctx.lineTo(-0.18, 0.3);
+    ctx.closePath();
+    // Left wing
+    ctx.moveTo(-0.05, 0.05);
+    ctx.lineTo(-0.7, 0.45);
+    ctx.lineTo(-0.55, 0.6);
+    ctx.lineTo(0.05, 0.3);
+    // Right wing
+    ctx.moveTo(0.05, 0.05);
+    ctx.lineTo(0.7, 0.45);
+    ctx.lineTo(0.55, 0.6);
+    ctx.lineTo(-0.05, 0.3);
+    // Tail
+    ctx.moveTo(-0.02, 0.6);
+    ctx.lineTo(-0.25, 0.85);
+    ctx.lineTo(-0.2, 0.95);
+    ctx.lineTo(0, 0.75);
+    ctx.lineTo(0.2, 0.95);
+    ctx.lineTo(0.25, 0.85);
+    ctx.lineTo(0.02, 0.6);
+
+    ctx.fillStyle = isSelected ? '#00d4ff' : (f.onGround ? '#ff6b35' : '#7ec8e3');
+    ctx.strokeStyle = isSelected ? '#ffffff' : 'rgba(0,0,0,0.3)';
+    ctx.lineWidth = 0.06;
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
+
+    // Label
+    ctx.fillStyle = isSelected ? 'rgba(0,212,255,1)' : 'rgba(126,200,227,0.75)';
+    ctx.font = isSelected ? 'bold 11px Space Mono, monospace' : '9px Space Mono, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(f.callsign, px + 12, py - 6);
+    if (f.altitude != null) {
+      ctx.fillStyle = isSelected ? 'rgba(255,107,53,1)' : 'rgba(255,107,53,0.65)';
+      ctx.font = '8px Space Mono, monospace';
+      ctx.fillText(`FL${Math.round(f.altitude/304.8)}`, px + 12, py + 4);
+    }
+  });
+
+  ctx.restore();
+
+  // Center dot (you)
+  ctx.beginPath();
+  ctx.arc(cx, cy, 5, 0, Math.PI * 2);
+  ctx.fillStyle = '#00ff88';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(cx, cy, 9, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(0,255,136,0.4)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // YOU label
+  ctx.fillStyle = 'rgba(0,255,136,0.8)';
+  ctx.font = '9px Space Mono, monospace';
+  ctx.textAlign = 'left';
+  ctx.fillText('YOU', cx + 12, cy + 4);
+
+  // Cardinal labels
+  const cardinals = [['N', 0, -1], ['S', 0, 1], ['E', 1, 0], ['W', -1, 0]];
+  cardinals.forEach(([l, dx, dy]) => {
+    ctx.fillStyle = 'rgba(0,212,255,0.5)';
+    ctx.font = '11px Space Mono, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(l, cx + dx * (R + 16), cy + dy * (R + 16));
+  });
+  ctx.textBaseline = 'alphabetic';
+}
+
+// ── Sweep animation ──
+function animate() {
+  sweepAngle = (sweepAngle + 0.4) % 360;
+  drawRadar();
+  animFrame = requestAnimationFrame(animate);
+}
+animate();
+
+// ── Canvas click to select plane ──
+canvas.addEventListener('click', e => {
+  if (!flights.length) return;
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+  const W = canvas.width, H = canvas.height;
+  const cx = W / 2, cy = H / 2;
+  const R  = Math.min(W, H) * 0.44;
+
+  let hit = null, minD = 20;
+  flights.forEach(f => {
+    const pct = f.dist / radiusKm;
+    if (pct > 1) return;
+    const brRad = (f.bearing - 90) * DEG;
+    const px = cx + Math.cos(brRad) * pct * R;
+    const py = cy + Math.sin(brRad) * pct * R;
+    const d = Math.hypot(mx - px, my - py);
+    if (d < minD) { minD = d; hit = f; }
+  });
+
+  if (hit) {
+    selectedFlight = hit;
+    renderFlightList();
+    renderDetailPanel();
+  } else {
+    closeDetail();
+  }
+});
+
+// ── Helpers ──
+function setLoading(on, text) {
+  loadingOverlay.style.display = on ? '' : 'none';
+  if (text) loadingText.textContent = text;
+}
+function setOnline(on) {
+  liveDot.style.background = on ? '#00ff88' : '#5a7a99';
+  liveLabel.textContent = on ? 'LIVE' : 'OFFLINE';
+}
+function showError(msg) {
+  errorMsg.style.display = '';
+  errorMsg.textContent = msg;
+}
+function hideError() {
+  errorMsg.style.display = 'none';
+}
+
+// Initial state
+setLoading(true, 'Awaiting location — click "Acquire Location"');
+</script>
+</body>
+</html>
